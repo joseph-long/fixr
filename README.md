@@ -60,7 +60,18 @@ If you need both, this convenience function returns a `(data, timings)` tuple (a
 
 For an example that uses the C xrif lib more directly, see [minimal_ex.py](https://github.com/joseph-long/fixr/blob/main/minimal_ex.py).
 
+## Updating xrif
+
+The ctypes bindings in `src/fixr/_xrif.py` are generated from `xrif.h` and committed, stamped with the xrif submodule commit (`XRIF_COMMIT`); CI builds only the library. After updating the `xrif` submodule, regenerate them with `generate_bindings.sh` (needs `cmake`, `clang`, `ctypeslib2` and the `clang` Python bindings) and commit the result. CI fails if the stamp doesn't match the submodule, and warns when xrif upstream has newer commits.
+
 ## Changelog
+
+### 0.3.0
+
+ - `XrifReader(fh)` no longer reads from `fh`: call `read_header()`, then `read_data()` or `skip_data()`, or use `XrifReader.read(fh)` for both (**breaking**: replace `XrifReader(fh)` with `XrifReader.read(fh)`)
+ - Read compressed data straight into the decode buffer, about 25x faster and releasing the GIL so threads help
+ - Raise on `xrif_decode` errors, which were previously ignored
+ - Commit the generated bindings (`XRIF_COMMIT` records the xrif commit) instead of generating them in CI
 
 ### 0.2.3
 
