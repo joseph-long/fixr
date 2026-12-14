@@ -28,34 +28,13 @@ python -m venv ./env
 source ./env/bin/activate
 
 clangVersion=$(clang --version | head -n 1)
-if [[ $clangVersion = *'version 14'* ]]; then
-    pip install 'clang>=14,<15'
-    clangVersion=14
-elif [[ $clangVersion = *'version 15'* ]]; then
-    pip install 'clang>=15,<16'
-    clangVersion=15
-elif [[ $clangVersion = *'version 16'* ]]; then
-    pip install 'clang>=16,<17'
-    clangVersion=16
-elif [[ $clangVersion = *'version 17'* ]]; then
-    pip install 'clang>=17,<18'
-    clangVersion=17
-elif [[ $clangVersion = *'version 18'* ]]; then
-    pip install 'clang>=18,<19'
-    clangVersion=18
-elif [[ $clangVersion = *'version 19'* ]]; then
-    pip install 'clang>=19,<20'
-    clangVersion=19
-elif [[ $clangVersion = *'version 20'* ]]; then
-    pip install 'clang>=20,<21'
-    clangVersion=20
-elif [[ $clangVersion = *'version 21'* ]]; then
-    pip install 'clang>=21,<22'
-    clangVersion=21
-else
+clangMajor=$(echo "$clangVersion" | sed -nE 's/.*version ([0-9]+)\..*/\1/p')
+if [[ -z $clangMajor || $clangMajor -lt 14 ]]; then
     echo "Unsupported clang version: $clangVersion"
     exit 1
 fi
+# Python bindings matching the compiler, or the newest older ones when PyPI hasn't caught up
+pip install "clang<$((clangMajor + 1))" || exit 1
 
 cd ../xrif
 mkdir -p build
