@@ -3,7 +3,8 @@
 # committed as src/fixr/_xrif.py (see generate_bindings.sh).
 set -euxo pipefail
 cd "$(dirname "$0")"
-git submodule update --init --recursive
+# initialize the submodule if needed, without resetting a checkout being updated
+[[ -e xrif/CMakeLists.txt ]] || git submodule update --init --recursive
 
 if [[ $(uname) == "Darwin" ]]; then
     extraDefines=(-DCMAKE_C_FLAGS=-DXRIF_NO_OMP -DCMAKE_OSX_SYSROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)
