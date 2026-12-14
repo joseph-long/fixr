@@ -28,6 +28,11 @@ XRIF2NUMPY_DTYPE = {
 }
 
 class XrifReader:
+    '''Reader for one XRIF header + data chunk, starting at the current position of ``fh``
+
+    Creating a reader does not touch ``fh``. Call ``read_header()``, then
+    ``read_data()`` or ``skip_data()``, or use ``XrifReader.read(fh)`` to do both.
+    '''
     def __init__(self, fh):
         if 'b' not in fh.mode:
             raise RuntimeError("File handle must be opened in binary mode")
@@ -35,7 +40,15 @@ class XrifReader:
         # allocate and initialize xrif handle
         self._reader = xrif.xrif_t()
         xrif.xrif_new(self._reader)
-        self._decode_from_fh()
+        self._decoded = None
+
+    @classmethod
+    def read(cls, fh):
+        '''Read and decode the header + data chunk at the current position of ``fh``'''
+        reader = cls(fh)
+        reader.read_header()
+        reader.read_data()
+        return reader
 
     @property
     def difference_method(self):
@@ -52,6 +65,10 @@ class XrifReader:
     @property
     def lz4_acceleration(self):
         return int(self._reader.contents.lz4_acceleration)
+
+    @property
+    def dtype(self):
+        return np.dtype(XRIF2NUMPY_DTYPE[self._reader.contents.type_code])
 
     @property
     def width(self):
@@ -116,7 +133,8 @@ class XrifReader:
     def __del__(self):
         xrif.xrif_delete(self._reader)
 
-    def _decode_from_fh(self):
+    def read_header(self):
+        '''Read the header (``shape``, ``dtype``, etc.), leaving ``fh`` at the start of the data'''
         # read one header's worth of bytes
         buf = self.fh.read(xrif.XRIF_HEADER_SIZE)
         buf = ctypes.create_string_buffer(buf)
@@ -128,7 +146,14 @@ class XrifReader:
         if rv != xrif.XRIF_NOERROR:
             raise RuntimeError("XRIF error reading header, check stderr")
 
+        return self
 
+    def skip_data(self):
+        '''Seek ``fh`` past the data without decoding it, to the start of the next chunk'''
+        self.fh.seek(self.compressed_size, os.SEEK_CUR)
+
+    def read_data(self) -> np.ndarray:
+        '''Read and decode the data following the header, returning it as a read-only array'''
         rv = xrif.xrif_allocate_reordered(self._reader)
         if rv != xrif.XRIF_NOERROR:
             raise RuntimeError("XRIF error allocating reordered buffer")
@@ -139,7 +164,10 @@ class XrifReader:
         # we need to own the raw (and then decompressed) buffer
         buf = ctypes.c_buffer(min_buf_size)
         # we're only filling the first `compressed_size` bytes
-        buf[:self._reader.contents.compressed_size] = self.fh.read(self._reader.contents.compressed_size)
+        # (read directly into it: slice-assigning bytes to a ctypes array copies byte by byte, holding the GIL)
+        compressed_size = self._reader.contents.compressed_size
+        if self.fh.readinto(memoryview(buf).cast('B')[:compressed_size]) != compressed_size:
+            raise RuntimeError("XRIF data truncated")
         # acquaint xrif with our arrangements
         rv = xrif.xrif_set_raw(self._reader, buf, min_buf_size)
 
@@ -147,14 +175,14 @@ class XrifReader:
             raise RuntimeError("XRIF error setting raw buffer, check stderr")
 
         # do the business
-        xrif.xrif_decode(self._reader)
+        rv = xrif.xrif_decode(self._reader)
 
         if rv != xrif.XRIF_NOERROR:
             raise RuntimeError("XRIF decode error, check stderr")
 
         # Now we need to make it intelligible to Python code.
         # Fortunately xrif's data types are all available in NumPy
-        dtype = XRIF2NUMPY_DTYPE[self._reader.contents.type_code]
+        dtype = self.dtype
 
         # figure out how many bytes it is now that it's decompressed
         raw_size = self._reader.contents.width * self._reader.contents.height * self._reader.contents.depth * self._reader.contents.frames * self._reader.contents.data_size
@@ -162,9 +190,12 @@ class XrifReader:
         # make a NumPy array from a buffer
         self._decoded = np.frombuffer(buf[:raw_size], dtype).reshape(self.shape)
         self._decoded.setflags(write=False)
+        return self._decoded
 
     @property
     def array(self) -> np.ndarray:
+        if self._decoded is None:
+            raise RuntimeError("No data decoded yet, call read_data()")
         return self._decoded
 
     def copy_data(self) -> np.ndarray:
@@ -187,7 +218,7 @@ def xrif2numpy(fh, print=log.debug):
     '''
     if 'b' not in fh.mode:
         raise RuntimeError("Files must be opened in binary mode (i.e. `fh = open(filename, 'rb')`)")
-    reader = XrifReader(fh)
+    reader = XrifReader.read(fh)
     print(reader.describe())
     return reader.copy_data()
 
@@ -201,22 +232,7 @@ def skip(fh):
     ----------
     fh : file-like object in binary mode
     '''
-    if 'b' not in fh.mode:
-        raise RuntimeError("Files must be opened in binary mode (i.e. `fh = open(filename, 'rb')`)")
-    reader = xrif.xrif_t()
-    xrif.xrif_new(reader)
-    # read one header's worth of bytes
-    buf = fh.read(xrif.XRIF_HEADER_SIZE)
-    buf = ctypes.create_string_buffer(buf)
-
-    header_size_ptr = ctypes.c_uint32()
-    # populate header fields in reader
-    rv = xrif.xrif_read_header(reader, header_size_ptr, buf)
-    assert header_size_ptr.value == xrif.XRIF_HEADER_SIZE
-    if rv != xrif.XRIF_NOERROR:
-        raise RuntimeError("XRIF error reading header, check stderr")
-
-    fh.seek(reader.contents.compressed_size, os.SEEK_CUR)
+    XrifReader(fh).read_header().skip_data()
 
 def read_streamwriter_timings(fh):
     '''StreamWriter archives from XWCL projects have
@@ -231,7 +247,7 @@ def read_streamwriter_timings(fh):
     fh : file-like object in binary mode
     '''
     skip(fh)
-    reader = XrifReader(fh)
+    reader = XrifReader.read(fh)
     log.debug(reader.describe())
     return reader.array
 
