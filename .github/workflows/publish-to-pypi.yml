@@ -17,8 +17,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        # macos-14 runners are arm / apple silicon to build arm64 and universal2 bins
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-14]
+        # macos-15 runners are arm / apple silicon to build arm64 and universal2 bins
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15]
 
     steps:
       - uses: actions/checkout@v4
