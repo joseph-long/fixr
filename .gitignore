@@ -6,4 +6,4 @@ __pycache__
 _build
 minimal_ex_frame.png
 dist/
-src/fixr/_xrif.py
+xrif/build

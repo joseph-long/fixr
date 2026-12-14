@@ -12,13 +12,33 @@ on:
       - published
 
 jobs:
+  check_bindings:
+    name: Check bindings match the xrif submodule
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Compare XRIF_COMMIT with the pinned and upstream xrif commits
+        run: |
+          pinned=$(git -C xrif rev-parse HEAD)
+          if ! grep -q "^XRIF_COMMIT = '$pinned'$" src/fixr/_xrif.py; then
+            echo "::error::src/fixr/_xrif.py was not generated from the pinned xrif commit $pinned, run generate_bindings.sh"
+            exit 1
+          fi
+          upstream=$(git ls-remote "$(git config -f .gitmodules submodule.xrif.url)" HEAD | cut -f1)
+          if [[ $upstream != "$pinned" ]]; then
+            echo "::warning::xrif upstream HEAD is $upstream but fixr pins $pinned"
+          fi
+
   build_wheels:
     name: Build wheels on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        # macos-14 runners are arm / apple silicon to build arm64 and universal2 bins
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-14]
+        # macos-latest runners are arm / apple silicon to build arm64 and universal2 bins
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
 
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +52,7 @@ jobs:
       - name: Build wheels
         run: python -m cibuildwheel --output-dir wheelhouse
         env:
-            CIBW_BEFORE_BUILD: bash build_xrif_and_generate_bindings.sh
+            CIBW_BEFORE_BUILD: bash build_xrif.sh
 
       - name: Test wheel
         run: |
@@ -71,7 +91,7 @@ jobs:
           path: dist/*.tar.gz
 
   upload_pypi:
-    needs: [build_wheels, build_sdist]
+    needs: [check_bindings, build_wheels, build_sdist]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
