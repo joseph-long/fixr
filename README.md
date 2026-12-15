@@ -72,6 +72,8 @@ The ctypes bindings in `src/fixr/_xrif.py` are generated from `xrif.h` and commi
  - Read compressed data straight into the decode buffer, about 25x faster and releasing the GIL so threads help
  - Raise on `xrif_decode` errors, which were previously ignored
  - Commit the generated bindings (`XRIF_COMMIT` records the xrif commit) instead of generating them in CI
+ - Publish one `py3-none-<platform>` wheel per platform (bundling libxrif), installable on any Python 3, instead of one per CPython version
+ - Update xrif to 9b7094d
 
 ### 0.2.3
 
